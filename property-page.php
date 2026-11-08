@@ -41,7 +41,9 @@ if (!is_file($database)) propertyPageNotFound();
 
 try {
     $db = new PDO('sqlite:' . $database, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-    $statement = $db->prepare('SELECT p.id,p.title,p.operation,p.type,p.price,p.state,p.city,p.neighborhood,p.description,p.contact_type,p.contact,p.bedrooms,p.bathrooms,p.area,p.updated,u.name AS owner_name FROM properties p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status="active" AND u.status="active" AND u.email_verified_at IS NOT NULL');
+    $propertyColumns=array_column($db->query('PRAGMA table_info(properties)')->fetchAll(),'name');
+    foreach(['land_area'=>'INTEGER','half_bathrooms'=>'INTEGER','floors'=>'INTEGER','unit_floor'=>'INTEGER','parking_spaces'=>'INTEGER','elevator'=>'INTEGER','gated_community'=>'INTEGER','security_24h'=>'INTEGER','furnished'=>'INTEGER','pets_allowed'=>'INTEGER','features'=>'TEXT NOT NULL DEFAULT "[]"','extra_details'=>'TEXT NOT NULL DEFAULT ""'] as $column=>$type) if(!in_array($column,$propertyColumns,true)) $db->exec('ALTER TABLE properties ADD COLUMN '.$column.' '.$type);
+    $statement = $db->prepare('SELECT p.*,u.name AS owner_name FROM properties p JOIN users u ON u.id=p.user_id WHERE p.id=? AND p.status="active" AND u.status="active" AND u.email_verified_at IS NOT NULL');
     $statement->execute([$id]);
     $property = $statement->fetch();
     if (!$property) propertyPageNotFound();
@@ -88,7 +90,15 @@ if ($photos) $jsonLd['image'] = array_map(static fn($photo): string => 'https://
 $extraSpecs = [];
 if ((int)$property['bedrooms'] > 0) $extraSpecs[] = (int)$property['bedrooms'] . ' recámaras';
 if ((int)$property['bathrooms'] > 0) $extraSpecs[] = (int)$property['bathrooms'] . ' baños';
-if ((int)$property['area'] > 0) $extraSpecs[] = (int)$property['area'] . ' m²';
+if ((int)$property['half_bathrooms'] > 0) $extraSpecs[] = (int)$property['half_bathrooms'] . ' medios baños';
+if ((int)$property['area'] > 0) $extraSpecs[] = (int)$property['area'] . ' m² de construcción / espacio';
+if ((int)$property['land_area'] > 0) $extraSpecs[] = (int)$property['land_area'] . ' m² de terreno';
+if ((int)$property['floors'] > 0) $extraSpecs[] = (int)$property['floors'] . ((int)$property['floors']===1?' nivel':' niveles');
+if ((int)$property['unit_floor'] > 0) $extraSpecs[] = 'Piso ' . (int)$property['unit_floor'];
+if ((int)$property['parking_spaces'] > 0) $extraSpecs[] = (int)$property['parking_spaces'] . ' estacionamientos';
+foreach(['elevator'=>'Elevador','gated_community'=>'Privada o fraccionamiento cerrado','security_24h'=>'Seguridad 24 horas','furnished'=>'Amueblado','pets_allowed'=>'Acepta mascotas'] as $field=>$label) if($property[$field]!==null) $extraSpecs[]=$property[$field] ? $label : 'No ' . mb_strtolower($label);
+$features=json_decode((string)($property['features']??'[]'),true)?:[];
+foreach($features as $feature) if(is_string($feature)) $extraSpecs[]=$feature;
 $photosMarkup = '';
 foreach ($photos as $index => $photo) {
     $photoUrl = '/api.php?action=photo&amp;id=' . rawurlencode((string)$photo);
@@ -131,7 +141,7 @@ header('Content-Type: text/html; charset=utf-8');
       <h1 id="property-title"><?= propertyPageEscape($title) ?></h1>
       <p class="listing-price"><?= propertyPageEscape($price) ?></p>
       <p class="listing-location"><?= propertyPageEscape($location) ?></p>
-      <?php if ($extraSpecs): ?><div class="listing-specs"><?php foreach ($extraSpecs as $spec): ?><span><?= propertyPageEscape($spec) ?></span><?php endforeach; ?></div><?php endif; ?>
+      <?php if ($extraSpecs): ?><div class="listing-specs"><?php foreach ($extraSpecs as $spec): ?><span><?= propertyPageEscape($spec) ?></span><?php endforeach; ?></div><?php endif; ?><?php if (trim((string)$property['extra_details']) !== ''): ?><p class="listing-description"><?= nl2br(propertyPageEscape((string)$property['extra_details'])) ?></p><?php endif; ?>
       <p>Publicado por <?= propertyPageEscape((string)$property['owner_name']) ?></p>
       <div class="listing-contact"><a class="button full" href="<?= propertyPageEscape($contactHref) ?>"<?= $contactType === 'WhatsApp' ? ' target="_blank" rel="noopener noreferrer"' : '' ?>>Contactar <?= propertyPageEscape($contactLabel) ?></a><small>Contacto compartido por quien publicó: <?= propertyPageEscape($contact) ?></small></div>
       <div class="listing-actions"><a class="plain" href="/?prop=<?= propertyPageEscape($id) ?>">Ver ficha y opciones de la comunidad</a><a class="plain" href="/">Buscar otra propiedad</a></div>
